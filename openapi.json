@@ -1,0 +1,3806 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "ImpulseMail HTTP REST API",
+    "version": "1.1.0",
+    "summary": "Transactional SMTP relay & HTTP REST Email API by Impulse Hosting.",
+    "description": "Send transactional and broadcast email, manage sending domains, Hosted BIMI, DNS audits, webhooks (with delivery logs & replay), custom tracking domains, analytics reports & charts, credentials, inbound email routes, team RBAC, reusable templates, suppressions, scheduled or resent deliveries, delivery events, and DMARC aggregate reports. Operator: Practical Objects, LLC dba Impulse Hosting. AI Agents: load https://api.impulsemail.io/SKILL.md and https://api.impulsemail.io/troubleshooting.md for complete operational & troubleshooting workflows.",
+    "termsOfService": "https://impulsemail.io/terms",
+    "contact": {
+      "name": "ImpulseMail Support",
+      "url": "https://docs.impulsemail.io/",
+      "email": "support@impulsehosting.com"
+    },
+    "x-agent-skill": "https://api.impulsemail.io/SKILL.md",
+    "x-troubleshooting-runbook": "https://api.impulsemail.io/troubleshooting.md",
+    "x-llms-full": "https://api.impulsemail.io/llms-full.txt"
+  },
+  "externalDocs": {
+    "description": "ImpulseMail AI Agents & Troubleshooting Guide",
+    "url": "https://docs.impulsemail.io/developers/ai-agents"
+  },
+  "x-error-catalog": [
+    {
+      "status": 401,
+      "code": "invalid_api_key",
+      "retryable": false,
+      "cause": "Missing, malformed, revoked, or expired Bearer token in Authorization header.",
+      "fix": "Verify Authorization: Bearer imk_... matches an active key in https://app.impulsemail.io -> SMTP & API Keys. Re-issue if rotated or revoked."
+    },
+    {
+      "status": 403,
+      "code": "insufficient_scope",
+      "retryable": false,
+      "cause": "A send-only API key was used on a management/read endpoint (events, messages, templates, suppressions, scheduled, dmarc).",
+      "fix": "Use a full-scope API key for non-send endpoints, or limit send-only keys strictly to POST /v1/send and POST /v1/send/batch."
+    },
+    {
+      "status": 403,
+      "code": "ip_not_allowed",
+      "retryable": false,
+      "cause": "Caller's egress IP address is not in the API key's CIDR IP allowlist.",
+      "fix": "Add the server/NAT egress IP or CIDR range to the credential's IP allowlist in app.impulsemail.io -> SMTP & API Keys."
+    },
+    {
+      "status": 403,
+      "code": "domain_not_verified",
+      "retryable": false,
+      "cause": "The domain in the From address has not completed DKIM / Return-Path DNS verification yet.",
+      "fix": "Run dig on the domain's DKIM CNAME and Return-Path (imbounces.<domain>) records, publish missing records, and click Verify DNS in app.impulsemail.io -> Domains."
+    },
+    {
+      "status": 403,
+      "code": "from_domain_not_allowed",
+      "retryable": false,
+      "cause": "The From address domain is not registered on this workspace.",
+      "fix": "Add and verify the sending domain in app.impulsemail.io -> Domains, or send from an already-verified domain."
+    },
+    {
+      "status": 403,
+      "code": "domain_not_allowed_for_credential",
+      "retryable": false,
+      "cause": "The API key is domain-scoped and restricted to a different sending domain.",
+      "fix": "Either use an API key authorized for this From domain, or update the credential's allowed domain scope in app.impulsemail.io."
+    },
+    {
+      "status": 403,
+      "code": "from_not_authorized",
+      "retryable": false,
+      "cause": "Workspace is in Sandbox mode and the From domain is not verified or permitted for Sandbox.",
+      "fix": "Verify your sending domain in app.impulsemail.io -> Domains or use the Sandbox-authorized sender while testing."
+    },
+    {
+      "status": 403,
+      "code": "recipient_not_authorized",
+      "retryable": false,
+      "cause": "Workspace is in Sandbox mode and one or more recipients are not authorized for Sandbox testing.",
+      "fix": "Sandbox automatically authorizes your account owner's email address plus @sink.test simulator addresses. Verify your sending domain in app.impulsemail.io -> Sending -> Domains & BIMI to graduate automatically to Production."
+    },
+    {
+      "status": 403,
+      "code": "service_suspended",
+      "retryable": false,
+      "cause": "The workspace is currently suspended (past-due billing or compliance hold).",
+      "fix": "Check Billing & Invoices in app.impulsemail.io (service auto-resumes upon invoice payment) or contact support@impulsehosting.com."
+    },
+    {
+      "status": 403,
+      "code": "tenant_mismatch",
+      "retryable": false,
+      "cause": "Internal tenant header did not match the API key's workspace.",
+      "fix": "Remove any custom X-Impulse-Tenant header from your HTTP client; tenant identity is resolved solely from Authorization: Bearer imk_...."
+    },
+    {
+      "status": 403,
+      "code": "forbidden",
+      "retryable": false,
+      "cause": "Request rejected by gateway access policy.",
+      "fix": "Confirm you are calling https://api.impulsemail.io over HTTPS using a documented /v1/* route."
+    },
+    {
+      "status": 400,
+      "code": "all_recipients_suppressed",
+      "retryable": false,
+      "cause": "Every recipient in to/cc/bcc is on the workspace suppression list (prior hard bounce, spam complaint, or unsubscribe).",
+      "fix": "Inspect GET /v1/suppressions?search=<email>. Do NOT remove a complaint or unsubscribe without verified user re-opt-in. Only call DELETE /v1/suppressions/{email} if a transient mailbox issue was resolved."
+    },
+    {
+      "status": 400,
+      "code": "malformed_request",
+      "retryable": false,
+      "cause": "Request body is not valid UTF-8 JSON.",
+      "fix": "Validate JSON serialization and send Content-Type: application/json."
+    },
+    {
+      "status": 400,
+      "code": "missing_tenant_context",
+      "retryable": false,
+      "cause": "No valid workspace context could be resolved for the request.",
+      "fix": "Ensure Authorization: Bearer imk_... is attached on every /v1/* request."
+    },
+    {
+      "status": 400,
+      "code": "invalid_token",
+      "retryable": false,
+      "cause": "A signed unsubscribe or tracking token is malformed, tampered, or unknown (returns HTTP 400 on malformed unsubscribe tokens and HTTP 404 on unknown tracking tokens).",
+      "fix": "Do not modify generated unsubscribe or tracking URLs; ensure HTML sanitizers do not strip query/path characters."
+    },
+    {
+      "status": 410,
+      "code": "gone",
+      "retryable": false,
+      "cause": "The signed tracking or unsubscribe token has expired or its underlying record was purged.",
+      "fix": "No retry needed; links expire naturally after the workspace's retention window."
+    },
+    {
+      "status": 400,
+      "code": "invalid_from",
+      "retryable": false,
+      "cause": "The From header is malformed, missing an email address, or contains prohibited control characters.",
+      "fix": "Supply a valid RFC 5322 From value such as \"Acme <hello@yourdomain.com>\" using a verified domain."
+    },
+    {
+      "status": 400,
+      "code": "invalid_subject",
+      "retryable": false,
+      "cause": "The Subject line is empty (when not supplied by a template), exceeds maximum length, or contains CR/LF header injection characters.",
+      "fix": "Pass a single-line UTF-8 subject without raw CR/LF characters."
+    },
+    {
+      "status": 400,
+      "code": "invalid_reply_to",
+      "retryable": false,
+      "cause": "The reply_to address (or one of the addresses in the array) is malformed or contains control characters.",
+      "fix": "Pass a valid email string or array of valid RFC 5322 email addresses in reply_to."
+    },
+    {
+      "status": 400,
+      "code": "invalid_header",
+      "retryable": false,
+      "cause": "A custom entry in headers uses a reserved name (X-Impulse-*, Feedback-ID, DKIM-Signature), invalid characters, CR/LF injection, or lone UTF-16 surrogates.",
+      "fix": "Remove reserved headers and ensure custom header names/values contain valid single-line UTF-8 characters."
+    },
+    {
+      "status": 400,
+      "code": "invalid_message",
+      "retryable": false,
+      "cause": "The assembled MIME message could not be serialized (invalid encoding, malformed attachment metadata, or corrupt content).",
+      "fix": "Verify HTML/text UTF-8 encoding and valid base64 attachment content before retrying."
+    },
+    {
+      "status": 422,
+      "code": "invalid_recipient",
+      "retryable": false,
+      "cause": "One or more addresses in to, cc, or bcc failed RFC email address validation.",
+      "fix": "Validate and normalize recipient email addresses before calling POST /v1/send."
+    },
+    {
+      "status": 404,
+      "code": "not_found",
+      "retryable": false,
+      "cause": "Endpoint path, message_uid, suppression email, or scheduled job does not exist (or already dispatched).",
+      "fix": "Verify the path against https://api.impulsemail.io/openapi.json. Ensure email addresses in DELETE /v1/suppressions/{email} are URL-encoded."
+    },
+    {
+      "status": 404,
+      "code": "template_not_found",
+      "retryable": false,
+      "cause": "The requested template_slug does not exist in this workspace.",
+      "fix": "Run GET /v1/templates to list valid slugs, or create the template via POST /v1/templates."
+    },
+    {
+      "status": 404,
+      "code": "content_unavailable",
+      "retryable": false,
+      "cause": "POST /v1/messages/{message_uid}/resend failed because box-local content retention is metadata-only on Starter, was disabled in Settings -> Limits & Retention, or the plan's encrypted retention window (7–30 days on Growth+) expired.",
+      "fix": "Check Settings -> Limits & Retention in app.impulsemail.io (enable body retention on Growth+ or upgrade from Starter for 7–30d encrypted preview & resend), or re-issue the send via POST /v1/send from your application."
+    },
+    {
+      "status": 413,
+      "code": "payload_too_large",
+      "retryable": false,
+      "cause": "HTTP body exceeded 10 MB, decoded attachments exceeded 7 MiB, or a saved template exceeded 256 KB.",
+      "fix": "Compress or host large files externally and link to them; keep total decoded attachments <= 7 MiB (max 10 files) and templates <= 256 KB."
+    },
+    {
+      "status": 422,
+      "code": "validation",
+      "retryable": false,
+      "cause": "One or more request fields failed schema validation (missing from/to, missing html/text/template_slug, invalid send_at outside +60s..+72h, >50 recipients, >50 batch items, blocked attachment extension, or Idempotency-Key > 255 chars).",
+      "fix": "Read the JSON detail field for the exact invalid property and compare against https://api.impulsemail.io/openapi.json."
+    },
+    {
+      "status": 422,
+      "code": "invalid_tags",
+      "retryable": false,
+      "cause": "Tags exceeded the 10-tag limit or contained invalid characters/format.",
+      "fix": "Pass <= 10 tags as {\"key\":\"value\"} or [{\"name\":\"key\",\"value\":\"value\"}] with short ASCII keys and values."
+    },
+    {
+      "status": 429,
+      "code": "hourly_burst_exceeded",
+      "retryable": true,
+      "cause": "Workspace reached its plan's hourly burst send ceiling.",
+      "fix": "Respect the Retry-After and RateLimit-Reset headers with exponential backoff + jitter, or upgrade plan in app.impulsemail.io -> Billing."
+    },
+    {
+      "status": 429,
+      "code": "quota_exceeded",
+      "retryable": false,
+      "cause": "Workspace reached its monthly email quota.",
+      "fix": "Upgrade plan in app.impulsemail.io -> Billing or wait for the monthly billing cycle reset."
+    },
+    {
+      "status": 429,
+      "code": "warmup_hourly_cap",
+      "retryable": true,
+      "cause": "A newly provisioned IP is actively ramping through its 30-day automated warmup schedule and hit the current hour's safe ceiling.",
+      "fix": "Queue and retry after Retry-After (up to 3600s). Do not bypass warmup; daily/hourly ceilings rise automatically each day."
+    },
+    {
+      "status": 429,
+      "code": "velocity_limit_exceeded",
+      "retryable": true,
+      "cause": "Anti-abuse velocity guard triggered (too many distinct recipient domains in a 10-minute window).",
+      "fix": "Throttle broadcast campaigns over time and retry after Retry-After (600s). Contact support if running a legitimate high-volume launch."
+    },
+    {
+      "status": 429,
+      "code": "sandbox_cap_exceeded",
+      "retryable": true,
+      "cause": "Sandbox sending rate or 24-hour message cap reached.",
+      "fix": "Use @sink.test for zero-quota testing (subject to anti-abuse sink rate limits), or verify your sending domain to graduate out of Sandbox mode."
+    },
+    {
+      "status": 429,
+      "code": "monthly_quota_exceeded",
+      "retryable": false,
+      "cause": "Workspace reached its monthly email quota on a batch or scheduled send.",
+      "fix": "Upgrade plan in app.impulsemail.io -> Billing & Plans or wait for the monthly billing cycle reset."
+    },
+    {
+      "status": 429,
+      "code": "sink_rate_limit_exceeded",
+      "retryable": true,
+      "cause": "Per-workspace anti-abuse rate cap hit on @sink.test simulator sends.",
+      "fix": "Pace CI smoke tests and wait for Retry-After before sending additional @sink.test requests."
+    },
+    {
+      "status": 429,
+      "code": "suppression_limit_exceeded",
+      "retryable": false,
+      "cause": "Workspace suppression list capacity ceiling reached.",
+      "fix": "Prune stale manual entries via DELETE /v1/suppressions/{email} or contact support@impulsehosting.com."
+    },
+    {
+      "status": 429,
+      "code": "scheduled_limit_exceeded",
+      "retryable": true,
+      "cause": "Workspace already has 500 pending scheduled messages queued.",
+      "fix": "Inspect GET /v1/scheduled, cancel unneeded jobs via DELETE /v1/messages/{message_uid}/schedule, or wait for scheduled dispatches to complete."
+    },
+    {
+      "status": 429,
+      "code": "sending_paused",
+      "retryable": true,
+      "cause": "Sending is temporarily paused for this workspace (manual pause or automatic deliverability circuit breaker from elevated bounce/complaint rate).",
+      "fix": "Check app.impulsemail.io -> Monitor -> Activity & Logs to inspect bounce/complaint causes, clean your list, and resume sending."
+    },
+    {
+      "status": 429,
+      "code": "rate_limit_exceeded",
+      "retryable": true,
+      "cause": "Control-plane API edge rate limit exceeded (60 req/min for standard CRUD/reads or 15 req/min for /verify, /audit, /test, /replay, /replay-event).",
+      "fix": "Wait Retry-After seconds (60s) with jitter before retrying control-plane management calls."
+    },
+    {
+      "status": 400,
+      "code": "too_many_recipients",
+      "retryable": false,
+      "cause": "Fast raw recipient count guard triggered before normalization/deduplication (distinct from 422 validation when normalized unique recipients across to + cc + bcc exceed 50).",
+      "fix": "Split recipients into separate sends or POST /v1/send/batch items (max 50 unique recipients per message)."
+    },
+    {
+      "status": 413,
+      "code": "message_too_large",
+      "retryable": false,
+      "cause": "Assembled MIME message size exceeded the 20 MiB gateway ceiling (or total batch byte budget).",
+      "fix": "Reduce inline HTML/attachment payloads (keep HTTP JSON <= 10 MB, decoded attachments <= 7 MiB, and assembled MIME <= 20 MiB)."
+    },
+    {
+      "status": 401,
+      "code": "unauthorized",
+      "retryable": false,
+      "cause": "Control-plane endpoint (/v1/domains, /v1/webhooks, /v1/settings/tracking, /v1/reports, /v1/testing, /v1/credentials, /v1/inbound, /v1/team) rejected missing or invalid Bearer API key.",
+      "fix": "Pass an active full-scope Authorization: Bearer imk_... header."
+    },
+    {
+      "status": 403,
+      "code": "tenant_inactive",
+      "retryable": false,
+      "cause": "Workspace is not active (suspended, cancelled, or pending provisioning) on a control-plane endpoint.",
+      "fix": "Check Billing & Plans in app.impulsemail.io or contact support@impulsehosting.com."
+    },
+    {
+      "status": 403,
+      "code": "plan_limit_reached",
+      "retryable": false,
+      "cause": "Plan ceiling reached when creating a sending domain or webhook endpoint.",
+      "fix": "Remove an unused resource or upgrade your tier in app.impulsemail.io -> Billing & Plans."
+    },
+    {
+      "status": 403,
+      "code": "plan_upgrade_required",
+      "retryable": false,
+      "cause": "The requested capability (such as a custom branded tracking domain via PUT /v1/settings/tracking) requires Mail Growth, Pro, Scale, or Dedicated.",
+      "fix": "Upgrade your workspace tier in app.impulsemail.io -> Billing & Plans to unlock this feature."
+    },
+    {
+      "status": 400,
+      "code": "request_failed",
+      "retryable": false,
+      "cause": "A control-plane mutation (domains, webhooks, or tracking settings) was rejected with an explicit 4xx/5xx error.",
+      "fix": "Inspect the JSON detail field for the exact rejection reason and correct the request before retrying."
+    },
+    {
+      "status": 404,
+      "code": "domain_not_found",
+      "retryable": false,
+      "cause": "Specified sending domain does not exist in this workspace.",
+      "fix": "Run GET /v1/domains to list registered domains or POST /v1/domains to add it."
+    },
+    {
+      "status": 404,
+      "code": "webhook_not_found",
+      "retryable": false,
+      "cause": "Specified webhook ID does not exist in this workspace.",
+      "fix": "Run GET /v1/webhooks to inspect active webhook IDs."
+    },
+    {
+      "status": 405,
+      "code": "method_not_allowed",
+      "retryable": false,
+      "cause": "HTTP verb is not supported on this /v1/* route.",
+      "fix": "Check allowed methods in https://api.impulsemail.io/openapi.json."
+    },
+    {
+      "status": 409,
+      "code": "conflict",
+      "retryable": false,
+      "cause": "Resource already exists (e.g., duplicate domain or webhook URL) or state conflict.",
+      "fix": "Inspect existing resources via GET /v1/domains or GET /v1/webhooks before creating."
+    },
+    {
+      "status": 500,
+      "code": "backend_error",
+      "retryable": true,
+      "cause": "Transient control-plane error on domain, webhook, or tracking settings mutation.",
+      "fix": "Retry with exponential backoff; if persistent, contact support@impulsehosting.com."
+    },
+    {
+      "status": 503,
+      "code": "sending_disabled",
+      "retryable": true,
+      "cause": "Outbound sending is disabled on this workspace.",
+      "fix": "Verify workspace status in app.impulsemail.io or contact support@impulsehosting.com."
+    },
+    {
+      "status": 503,
+      "code": "engine_unavailable",
+      "retryable": true,
+      "cause": "Transient upstream mail relay queue handoff error.",
+      "fix": "Retry with exponential backoff using the SAME Idempotency-Key header so no duplicate email is sent."
+    },
+    {
+      "status": 500,
+      "code": "internal",
+      "retryable": true,
+      "cause": "Unexpected server error while processing the request.",
+      "fix": "Retry safely with the same Idempotency-Key. If persistent, capture the HTTP status, timestamp, and message_uid (if any) and contact support@impulsehosting.com."
+    },
+    {
+      "status": 500,
+      "code": "internal_error",
+      "retryable": true,
+      "cause": "Unexpected internal error on the gateway or edge router while processing the request.",
+      "fix": "Retry with exponential backoff using the same Idempotency-Key. If persistent, contact support@impulsehosting.com with timestamp and message_uid."
+    }
+  ],
+  "servers": [
+    {
+      "url": "https://api.impulsemail.io",
+      "description": "ImpulseMail Global Production API"
+    }
+  ],
+  "security": [
+    {
+      "BearerAuth": []
+    },
+    {
+      "ApiKeyAuth": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "Send",
+      "description": "Single and batch email sending (send or full scope)"
+    },
+    {
+      "name": "Messages & Scheduling",
+      "description": "Delivery timelines, resend, and scheduled queue management (full scope)"
+    },
+    {
+      "name": "Domains",
+      "description": "Sending domain CRUD, Hosted BIMI, authoritative DNS verification, and live deliverability audits (full scope)"
+    },
+    {
+      "name": "Webhooks",
+      "description": "Event webhook endpoint CRUD, signed test deliveries, delivery logs, and replay (full scope)"
+    },
+    {
+      "name": "Reports & Testing",
+      "description": "Delivery KPI summaries, interactive chart time-series, and live readiness audits (full scope)"
+    },
+    {
+      "name": "Credentials & Team",
+      "description": "Scoped SMTP/API credential lifecycle and workspace team RBAC (full scope)"
+    },
+    {
+      "name": "Inbound",
+      "description": "Inbound MX email-to-webhook parsing routes (full scope)"
+    },
+    {
+      "name": "Templates",
+      "description": "Template Studio CRUD (full scope)"
+    },
+    {
+      "name": "Events & Suppressions",
+      "description": "Delivery telemetry and bounce/complaint suppression management (full scope)"
+    },
+    {
+      "name": "Deliverability",
+      "description": "Tracking settings, DMARC aggregate reports, and gateway health"
+    }
+  ],
+  "paths": {
+    "/v1/send": {
+      "post": {
+        "tags": [
+          "Send"
+        ],
+        "operationId": "sendEmail",
+        "summary": "Send or schedule a single email",
+        "description": "Validates domain ownership, suppressions, and quotas, signs with 2048-bit DKIM, rewrites VERP Return-Path, and queues for immediate or scheduled delivery. Sending solely to @sink.test addresses returns HTTP 200 simulated.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Unique key (up to 255 chars) preventing duplicate sends across retries for 24 hours.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendEmailRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Simulated @sink.test delivery (no external relay or quota consumed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimulatedSendResponse"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Email accepted for delivery or scheduled",
+            "headers": {
+              "RateLimit-Limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendAcceptedResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed JSON or all recipients suppressed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid or revoked API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Unverified domain, insufficient scope, or unauthorized Sandbox recipient",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Referenced template_slug / template_id not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds 10 MB, decoded attachments exceed 7 MiB, or assembled MIME exceeds 20 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit, warmup cap, Sandbox cap, or monthly quota reached",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Outbound sending disabled or upstream mail relay temporarily unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/send/batch": {
+      "post": {
+        "tags": [
+          "Send"
+        ],
+        "operationId": "sendEmailBatch",
+        "summary": "Send up to 50 personalized emails in one request",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Optional batch-level idempotency key (up to 255 chars, deduplicated for 24 hours). Individual items may also specify idempotency_key.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "messages"
+                ],
+                "properties": {
+                  "messages": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 50,
+                    "items": {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/SendEmailRequest"
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "idempotency_key": {
+                              "type": "string",
+                              "maxLength": 255
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Batch processed with per-message status entries",
+            "headers": {
+              "RateLimit-Limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "accepted": {
+                      "type": "integer"
+                    },
+                    "failed": {
+                      "type": "integer"
+                    },
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "index": {
+                            "type": "integer"
+                          },
+                          "status": {
+                            "type": "integer"
+                          },
+                          "message_uid": {
+                            "type": "string"
+                          },
+                          "accepted": {
+                            "type": "integer"
+                          },
+                          "suppressed": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "error": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid batch size or malformed item",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/messages/{message_uid}": {
+      "get": {
+        "tags": [
+          "Messages & Scheduling"
+        ],
+        "operationId": "getMessage",
+        "summary": "Get message delivery timeline and optional retained preview",
+        "parameters": [
+          {
+            "name": "message_uid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Message timeline and metadata"
+          },
+          "404": {
+            "description": "Message not found"
+          }
+        }
+      }
+    },
+    "/v1/messages/{message_uid}/resend": {
+      "post": {
+        "tags": [
+          "Messages & Scheduling"
+        ],
+        "operationId": "resendMessage",
+        "summary": "Resend a retained message as a new delivery",
+        "parameters": [
+          {
+            "name": "message_uid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Resent with a new message_uid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendAcceptedResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Retained content unavailable or message not found"
+          }
+        }
+      }
+    },
+    "/v1/scheduled": {
+      "get": {
+        "tags": [
+          "Messages & Scheduling"
+        ],
+        "operationId": "listScheduled",
+        "summary": "List pending scheduled messages",
+        "responses": {
+          "200": {
+            "description": "Array of pending scheduled deliveries"
+          }
+        }
+      }
+    },
+    "/v1/messages/{message_uid}/schedule": {
+      "delete": {
+        "tags": [
+          "Messages & Scheduling"
+        ],
+        "operationId": "cancelScheduled",
+        "summary": "Cancel a pending scheduled message before dispatch",
+        "parameters": [
+          {
+            "name": "message_uid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Scheduled message canceled"
+          },
+          "404": {
+            "description": "Scheduled job not found or already dispatched"
+          }
+        }
+      }
+    },
+    "/v1/events": {
+      "get": {
+        "tags": [
+          "Events & Suppressions"
+        ],
+        "operationId": "listEvents",
+        "summary": "List cursor-paginated delivery events",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "default": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "default": 50,
+              "maximum": 500
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "accepted",
+                "queued",
+                "scheduled",
+                "delivered",
+                "deferred",
+                "bounced",
+                "rejected",
+                "cancelled",
+                "complained",
+                "suppressed",
+                "unsubscribed",
+                "opened",
+                "clicked",
+                "inbound"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated delivery events"
+          }
+        }
+      }
+    },
+    "/v1/suppressions": {
+      "get": {
+        "tags": [
+          "Events & Suppressions"
+        ],
+        "operationId": "listSuppressions",
+        "summary": "List or search suppressed email addresses",
+        "parameters": [
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "default": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "default": 100,
+              "maximum": 1000
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Suppressed addresses list"
+          },
+          "422": {
+            "description": "Invalid query parameters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Events & Suppressions"
+        ],
+        "operationId": "addSuppression",
+        "summary": "Manually suppress an email address",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "email"
+                ],
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "example": "manual_unsubscribe"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Address added to suppression list"
+          },
+          "422": {
+            "description": "Invalid email address or reason",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Suppression list limit or rate limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/suppressions/{email}": {
+      "delete": {
+        "tags": [
+          "Events & Suppressions"
+        ],
+        "operationId": "deleteSuppression",
+        "summary": "Release an email address from the suppression list",
+        "parameters": [
+          {
+            "name": "email",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Suppression removed"
+          },
+          "404": {
+            "description": "Suppression entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/templates": {
+      "get": {
+        "tags": [
+          "Templates"
+        ],
+        "operationId": "listTemplates",
+        "summary": "List all saved Template Studio templates",
+        "responses": {
+          "200": {
+            "description": "Template list"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Templates"
+        ],
+        "operationId": "saveTemplate",
+        "summary": "Create or update a reusable template",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TemplatePayload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Existing template updated"
+          },
+          "201": {
+            "description": "New template created"
+          },
+          "413": {
+            "description": "Template payload exceeds 256 KB limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error (invalid slug or missing html/text body)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/templates/{slug}": {
+      "get": {
+        "tags": [
+          "Templates"
+        ],
+        "operationId": "getTemplate",
+        "summary": "Retrieve a template by slug",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Template object"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Templates"
+        ],
+        "operationId": "deleteTemplate",
+        "summary": "Delete a template by slug",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Template deleted"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/v1/dmarc/reports": {
+      "get": {
+        "tags": [
+          "Deliverability"
+        ],
+        "operationId": "listDmarcReports",
+        "summary": "Query parsed DMARC aggregate reports",
+        "parameters": [
+          {
+            "name": "domain",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "default": 30,
+              "maximum": 90
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "DMARC aggregate reports"
+          }
+        }
+      }
+    },
+    "/v1/domains": {
+      "get": {
+        "tags": [
+          "Domains"
+        ],
+        "operationId": "listDomains",
+        "summary": "List sending domains",
+        "description": "Returns all configured sending domains with verification status, alignment flags, and copy-ready DNS records. Requires Full-scope key.",
+        "responses": {
+          "200": {
+            "description": "Domain list"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Domains"
+        ],
+        "operationId": "createDomain",
+        "summary": "Register a sending domain",
+        "description": "Creates a new sending domain, generates a 2048-bit DKIM keypair, and returns Verification TXT, DKIM CNAME, Return-Path CNAME, and DMARC TXT records.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "domain"
+                ],
+                "properties": {
+                  "domain": {
+                    "type": "string",
+                    "example": "yourdomain.com"
+                  },
+                  "list_unsub_mode": {
+                    "type": "string",
+                    "enum": [
+                      "off",
+                      "mailto",
+                      "oneclick"
+                    ],
+                    "default": "off"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Domain created with DNS records"
+          },
+          "403": {
+            "description": "Plan domain limit reached or insufficient scope"
+          },
+          "409": {
+            "description": "Domain already exists"
+          }
+        }
+      }
+    },
+    "/v1/domains/{domain}": {
+      "get": {
+        "tags": [
+          "Domains"
+        ],
+        "operationId": "getDomain",
+        "summary": "Get sending domain details",
+        "parameters": [
+          {
+            "name": "domain",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Domain details and DNS records"
+          },
+          "404": {
+            "description": "Domain not found"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Domains"
+        ],
+        "operationId": "updateDomain",
+        "summary": "Update sending domain settings",
+        "parameters": [
+          {
+            "name": "domain",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "list_unsub_mode": {
+                    "type": "string",
+                    "enum": [
+                      "off",
+                      "mailto",
+                      "oneclick"
+                    ]
+                  },
+                  "is_default": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Domain updated"
+          },
+          "404": {
+            "description": "Domain not found"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Domains"
+        ],
+        "operationId": "deleteDomain",
+        "summary": "Remove a sending domain",
+        "parameters": [
+          {
+            "name": "domain",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Domain removed"
+          },
+          "404": {
+            "description": "Domain not found"
+          }
+        }
+      }
+    },
+    "/v1/domains/{domain}/verify": {
+      "post": {
+        "tags": [
+          "Domains"
+        ],
+        "operationId": "verifyDomain",
+        "summary": "Run live DNS verification",
+        "parameters": [
+          {
+            "name": "domain",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Verification results"
+          },
+          "404": {
+            "description": "Domain not found"
+          }
+        }
+      }
+    },
+    "/v1/domains/{domain}/audit": {
+      "get": {
+        "tags": [
+          "Domains"
+        ],
+        "operationId": "auditDomain",
+        "summary": "Run live deliverability readiness audit",
+        "parameters": [
+          {
+            "name": "domain",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deliverability score and DNS checks"
+          },
+          "404": {
+            "description": "Domain not found"
+          },
+          "429": {
+            "description": "Control-plane action rate limit exceeded (15 req/min)",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/domains/{domain}/bimi": {
+      "get": {
+        "tags": [
+          "Domains"
+        ],
+        "operationId": "getDomainBimi",
+        "summary": "Get Hosted BIMI status and DNS record",
+        "description": "Returns Hosted BIMI SVG Tiny PS URL, VMC/CMC certificate status, DMARC enforcement check, and ready-to-publish default._bimi TXT record.",
+        "parameters": [
+          {
+            "name": "domain",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Hosted BIMI configuration and readiness state"
+          },
+          "404": {
+            "description": "Domain not found"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Domains"
+        ],
+        "operationId": "deleteDomainBimi",
+        "summary": "Remove Hosted BIMI configuration and SVG asset",
+        "parameters": [
+          {
+            "name": "domain",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Hosted BIMI configuration removed"
+          },
+          "404": {
+            "description": "Domain or BIMI configuration not found"
+          }
+        }
+      }
+    },
+    "/v1/webhooks": {
+      "get": {
+        "tags": [
+          "Webhooks"
+        ],
+        "operationId": "listWebhooks",
+        "summary": "List webhook endpoints",
+        "description": "Returns configured HTTPS webhook endpoints and delivery health (never exposes signing secrets).",
+        "responses": {
+          "200": {
+            "description": "Webhook list"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Webhooks"
+        ],
+        "operationId": "createWebhook",
+        "summary": "Create a signed HTTPS webhook",
+        "description": "Creates an SSRF-vetted HTTPS webhook endpoint and returns its HMAC-SHA256 signing secret once on creation.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "url",
+                  "events"
+                ],
+                "properties": {
+                  "url": {
+                    "type": "string",
+                    "format": "uri",
+                    "example": "https://api.yourdomain.com/webhooks/impulsemail"
+                  },
+                  "events": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "example": [
+                      "delivered",
+                      "bounced",
+                      "complained"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Webhook created (includes one-time signing secret)"
+          },
+          "403": {
+            "description": "Plan webhook limit reached"
+          },
+          "409": {
+            "description": "Webhook URL already exists"
+          }
+        }
+      }
+    },
+    "/v1/webhooks/{id}": {
+      "get": {
+        "tags": [
+          "Webhooks"
+        ],
+        "operationId": "getWebhook",
+        "summary": "Get webhook endpoint details",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Webhook details"
+          },
+          "404": {
+            "description": "Webhook not found"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Webhooks"
+        ],
+        "operationId": "updateWebhook",
+        "summary": "Update webhook URL or events",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "url": {
+                    "type": "string",
+                    "format": "uri"
+                  },
+                  "events": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Webhook updated"
+          },
+          "404": {
+            "description": "Webhook not found"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Webhooks"
+        ],
+        "operationId": "deleteWebhook",
+        "summary": "Delete a webhook endpoint",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Webhook deleted"
+          },
+          "404": {
+            "description": "Webhook not found"
+          }
+        }
+      }
+    },
+    "/v1/webhooks/{id}/test": {
+      "post": {
+        "tags": [
+          "Webhooks"
+        ],
+        "operationId": "testWebhook",
+        "summary": "Send signed test webhook event",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "event_type": {
+                    "type": "string",
+                    "default": "test",
+                    "description": "Optional event type to simulate in the signed test delivery.",
+                    "enum": [
+                      "test",
+                      "accepted",
+                      "scheduled",
+                      "delivered",
+                      "deferred",
+                      "bounced",
+                      "complained",
+                      "suppressed",
+                      "unsubscribed",
+                      "opened",
+                      "clicked",
+                      "inbound"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Test delivery outcome"
+          },
+          "404": {
+            "description": "Webhook not found"
+          },
+          "422": {
+            "description": "Unsupported event_type"
+          },
+          "429": {
+            "description": "Control-plane action rate limit exceeded (15 req/min)",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/webhooks/{id}/deliveries": {
+      "get": {
+        "tags": [
+          "Webhooks"
+        ],
+        "operationId": "listWebhookDeliveries",
+        "summary": "List recent webhook delivery attempts",
+        "description": "Returns recent signed delivery attempts for a webhook endpoint including HTTP status, response latency, retry count, and error snippet.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "default": 25,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "delivered",
+                "failed",
+                "dead_letter"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Webhook delivery log entries"
+          },
+          "404": {
+            "description": "Webhook not found"
+          }
+        }
+      }
+    },
+    "/v1/webhooks/deliveries/{delivery_id}/replay": {
+      "post": {
+        "tags": [
+          "Webhooks"
+        ],
+        "operationId": "replayWebhookDelivery",
+        "summary": "Replay a failed or dead-lettered webhook delivery",
+        "description": "Re-dispatches a recorded webhook delivery attempt with a fresh HMAC-SHA256 timestamp and signature.",
+        "parameters": [
+          {
+            "name": "delivery_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Delivery replayed with HTTP status and latency"
+          },
+          "404": {
+            "description": "Webhook delivery not found"
+          },
+          "429": {
+            "description": "Control-plane action rate limit exceeded (15 req/min)",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/webhooks/{id}/replay-event": {
+      "post": {
+        "tags": [
+          "Webhooks"
+        ],
+        "operationId": "replayWebhookEvent",
+        "summary": "Replay a historical event_uid to a webhook endpoint",
+        "description": "Re-sends a specific delivery event by event_uid to the target webhook endpoint with a fresh HMAC-SHA256 signature.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "event_uid"
+                ],
+                "properties": {
+                  "event_uid": {
+                    "type": "string",
+                    "example": "ev_01a24e4c7102a8f4c12b9d"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Event replayed to webhook endpoint"
+          },
+          "404": {
+            "description": "Webhook or event_uid not found"
+          },
+          "422": {
+            "description": "Missing or invalid event_uid"
+          },
+          "429": {
+            "description": "Control-plane action rate limit exceeded (15 req/min)",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/reports/summary": {
+      "get": {
+        "tags": [
+          "Reports & Testing"
+        ],
+        "operationId": "getReportsSummary",
+        "summary": "Get workspace delivery KPIs and quota summary",
+        "description": "Returns aggregate delivery rate, bounce rate, complaint rate, open/click counts, domain breakdown, and monthly quota pacing.",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "default": 30,
+              "minimum": 1,
+              "maximum": 90
+            }
+          },
+          {
+            "name": "domain",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Workspace delivery summary metrics"
+          }
+        }
+      }
+    },
+    "/v1/reports/charts": {
+      "get": {
+        "tags": [
+          "Reports & Testing"
+        ],
+        "operationId": "getReportsCharts",
+        "summary": "Get time-series delivery, bounce, open, and click charts",
+        "description": "Returns bucketed time-series analytics filterable by date window, sending domain, and custom message tag.",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "default": 30,
+              "minimum": 1,
+              "maximum": 90
+            }
+          },
+          {
+            "name": "domain",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Time-series chart series"
+          }
+        }
+      }
+    },
+    "/v1/testing/audit": {
+      "post": {
+        "tags": [
+          "Reports & Testing"
+        ],
+        "operationId": "runTestingAudit",
+        "summary": "Run a live deliverability & DNS readiness audit",
+        "description": "Runs a live authoritative deliverability check (SPF, DKIM, DMARC, Return-Path, BIMI, MX/TLS posture) for a configured workspace domain or default sending domain.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "domain": {
+                    "type": "string",
+                    "example": "yourdomain.com"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Deliverability audit score and diagnostic checks"
+          },
+          "404": {
+            "description": "Specified domain not found in workspace"
+          },
+          "429": {
+            "description": "Control-plane action rate limit exceeded (15 req/min)",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Reports & Testing"
+        ],
+        "operationId": "getTestingAudit",
+        "summary": "Run a live deliverability & DNS readiness audit (GET)",
+        "description": "GET alias for /v1/testing/audit accepting an optional domain query parameter.",
+        "parameters": [
+          {
+            "name": "domain",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "example": "yourdomain.com"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deliverability audit score and diagnostic checks"
+          },
+          "404": {
+            "description": "Specified domain not found in workspace"
+          },
+          "429": {
+            "description": "Control-plane action rate limit exceeded (15 req/min)",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/credentials": {
+      "get": {
+        "tags": [
+          "Credentials & Team"
+        ],
+        "operationId": "listCredentials",
+        "summary": "List workspace SMTP and HTTP API credentials",
+        "description": "Returns credential IDs, labels, types, scopes, domain restrictions, CIDR allowlists, and last-used timestamps (never exposes secrets).",
+        "responses": {
+          "200": {
+            "description": "Credential metadata list"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Credentials & Team"
+        ],
+        "operationId": "createCredential",
+        "summary": "Create a scoped SMTP or HTTP API credential",
+        "description": "Mints a new SMTP or HTTP API credential with optional domain scope and CIDR IP allowlist. Returns the plaintext secret once on creation.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "label"
+                ],
+                "properties": {
+                  "label": {
+                    "type": "string",
+                    "example": "Production Worker"
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "api",
+                      "smtp"
+                    ],
+                    "default": "api"
+                  },
+                  "scope": {
+                    "type": "string",
+                    "enum": [
+                      "send",
+                      "full"
+                    ],
+                    "default": "send"
+                  },
+                  "allowed_domains": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "example": [
+                      "yourdomain.com"
+                    ]
+                  },
+                  "allowed_ips": {
+                    "type": "string",
+                    "example": "203.0.113.0/24"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Credential created (includes one-time secret)"
+          },
+          "403": {
+            "description": "Plan credential limit reached"
+          },
+          "422": {
+            "description": "Validation error"
+          }
+        }
+      }
+    },
+    "/v1/credentials/{id}": {
+      "delete": {
+        "tags": [
+          "Credentials & Team"
+        ],
+        "operationId": "deleteCredential",
+        "summary": "Revoke an SMTP or HTTP API credential",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Credential revoked"
+          },
+          "404": {
+            "description": "Credential not found"
+          }
+        }
+      }
+    },
+    "/v1/inbound": {
+      "get": {
+        "tags": [
+          "Inbound"
+        ],
+        "operationId": "listInboundRoutes",
+        "summary": "List configured inbound MX email parsing routes",
+        "responses": {
+          "200": {
+            "description": "Inbound MX routes and target webhooks"
+          }
+        }
+      }
+    },
+    "/v1/inbound/{domain}": {
+      "put": {
+        "tags": [
+          "Inbound"
+        ],
+        "operationId": "putInboundRoute",
+        "summary": "Create or update an inbound email parsing route",
+        "description": "Configures an inbound subdomain (e.g. inbound.yourdomain.com) to parse incoming MIME messages into HMAC-signed JSON webhook deliveries.",
+        "parameters": [
+          {
+            "name": "domain",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "inbound.yourdomain.com"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "webhook_url"
+                ],
+                "properties": {
+                  "webhook_url": {
+                    "type": "string",
+                    "format": "uri",
+                    "example": "https://api.yourdomain.com/webhooks/inbound"
+                  },
+                  "enabled": {
+                    "type": "boolean",
+                    "default": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Inbound route saved with target MX record"
+          },
+          "422": {
+            "description": "Invalid domain or non-HTTPS/SSRF-blocked webhook_url"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Inbound"
+        ],
+        "operationId": "deleteInboundRoute",
+        "summary": "Remove an inbound email parsing route",
+        "parameters": [
+          {
+            "name": "domain",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Inbound route deleted"
+          },
+          "404": {
+            "description": "Inbound route not found"
+          }
+        }
+      }
+    },
+    "/v1/team": {
+      "get": {
+        "tags": [
+          "Credentials & Team"
+        ],
+        "operationId": "listTeamMembers",
+        "summary": "List workspace team members and RBAC roles",
+        "responses": {
+          "200": {
+            "description": "Team member roster and roles"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Credentials & Team"
+        ],
+        "operationId": "inviteTeamMember",
+        "summary": "Invite a workspace team member",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "email",
+                  "role"
+                ],
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email",
+                    "example": "dev@yourdomain.com"
+                  },
+                  "role": {
+                    "type": "string",
+                    "enum": [
+                      "admin",
+                      "developer",
+                      "billing",
+                      "viewer"
+                    ]
+                  },
+                  "name": {
+                    "type": "string",
+                    "example": "Jordan Lee"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Team member invited"
+          },
+          "409": {
+            "description": "Team member already exists"
+          },
+          "422": {
+            "description": "Invalid email or role"
+          }
+        }
+      }
+    },
+    "/v1/team/{id}": {
+      "patch": {
+        "tags": [
+          "Credentials & Team"
+        ],
+        "operationId": "updateTeamMember",
+        "summary": "Update a workspace team member's RBAC role",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "role"
+                ],
+                "properties": {
+                  "role": {
+                    "type": "string",
+                    "enum": [
+                      "admin",
+                      "developer",
+                      "billing",
+                      "viewer"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Team member role updated"
+          },
+          "404": {
+            "description": "Team member not found"
+          },
+          "422": {
+            "description": "Invalid role"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Credentials & Team"
+        ],
+        "operationId": "removeTeamMember",
+        "summary": "Remove a team member from the workspace",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Team member removed"
+          },
+          "404": {
+            "description": "Team member not found"
+          }
+        }
+      }
+    },
+    "/v1/shield/summary": {
+      "get": {
+        "tags": [
+          "Deliverability & DMARC"
+        ],
+        "operationId": "getShieldSummary",
+        "summary": "Get Domain Shield summary (DMARC sending source fingerprints, enforcement readiness, parked-domain lockdown, TLS-RPT summary, anomalies)",
+        "parameters": [
+          {
+            "name": "domain",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Domain Shield summary returned"
+          },
+          "422": {
+            "description": "Invalid domain filter"
+          }
+        }
+      }
+    },
+    "/v1/domains/{domain}/mtasts": {
+      "get": {
+        "tags": [
+          "Deliverability & DMARC"
+        ],
+        "operationId": "getDomainMtaSts",
+        "summary": "Fetch Hosted MTA-STS (RFC 8461) policy, automatic Edge DV HTTPS certificate status (hostname_status, ssl_status), and copyable MTA-STS / TLS-RPT DNS records",
+        "parameters": [
+          {
+            "name": "domain",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Hosted MTA-STS policy, Edge DV HTTPS custom-hostname status, and DNS records"
+          },
+          "404": {
+            "description": "Domain not found"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Deliverability & DMARC"
+        ],
+        "operationId": "saveDomainMtaSts",
+        "summary": "Create or update Hosted MTA-STS policy and rotate RFC 8461 policy_id",
+        "parameters": [
+          {
+            "name": "domain",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "mode"
+                ],
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "none",
+                      "testing",
+                      "enforce"
+                    ]
+                  },
+                  "mx_patterns": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "max_age": {
+                    "type": "integer",
+                    "minimum": 86400,
+                    "maximum": 31557600
+                  },
+                  "hosted_enabled": {
+                    "type": "boolean"
+                  },
+                  "tlsrpt_enabled": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Hosted MTA-STS policy updated"
+          },
+          "404": {
+            "description": "Domain not found"
+          },
+          "422": {
+            "description": "Validation error"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Deliverability & DMARC"
+        ],
+        "operationId": "deleteDomainMtaSts",
+        "summary": "Remove Hosted MTA-STS policy for a domain",
+        "parameters": [
+          {
+            "name": "domain",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Hosted MTA-STS policy deleted"
+          },
+          "404": {
+            "description": "Domain not found"
+          }
+        }
+      }
+    },
+    "/v1/tlsrpt/reports": {
+      "get": {
+        "tags": [
+          "Deliverability & DMARC"
+        ],
+        "operationId": "listTlsRptReports",
+        "summary": "Query parsed RFC 8460 SMTP TLS-RPT reports and TLS negotiation failure diagnostics",
+        "parameters": [
+          {
+            "name": "domain",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 90
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "TLS-RPT summary and reports list"
+          }
+        }
+      }
+    },
+    "/v1/deliverability/advisor": {
+      "get": {
+        "tags": [
+          "Deliverability & DMARC"
+        ],
+        "operationId": "getDeliverabilityAdvisor",
+        "summary": "Run the AI Deliverability Advisor (0-100 health score, grade, executive summary, and prioritized fixes across Google Postmaster, Microsoft SNDS, DNSBL, DMARC, MTA-STS, and 30d events)",
+        "parameters": [
+          {
+            "name": "domain",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 90
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deliverability Advisor report"
+          },
+          "422": {
+            "description": "Invalid domain filter"
+          }
+        }
+      }
+    },
+    "/v1/reputation/postmaster": {
+      "get": {
+        "tags": [
+          "Deliverability & DMARC"
+        ],
+        "operationId": "getPostmasterStats",
+        "summary": "Fetch daily Google Postmaster Tools reputation metrics for workspace domains",
+        "parameters": [
+          {
+            "name": "domain",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 90
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Google Postmaster daily metrics list"
+          },
+          "422": {
+            "description": "Invalid domain filter"
+          }
+        }
+      }
+    },
+    "/v1/reputation/snds": {
+      "get": {
+        "tags": [
+          "Deliverability & DMARC"
+        ],
+        "operationId": "getSndsStats",
+        "summary": "Fetch daily Microsoft SNDS IP reputation snapshots for assigned sending IPs",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 90
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Microsoft SNDS IP status list"
+          }
+        }
+      }
+    },
+    "/v1/validate": {
+      "post": {
+        "tags": [
+          "Deliverability & DMARC"
+        ],
+        "operationId": "validateEmail",
+        "summary": "Validate a single recipient email address before sending (syntax, live MX/Null MX, provider detection, typo suggestion, disposable/role flags, and suppression list status)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "email"
+                ],
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email"
+                  },
+                  "check_mx": {
+                    "type": "boolean",
+                    "default": true
+                  },
+                  "check_suppression": {
+                    "type": "boolean",
+                    "default": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Validation verdict, 0-100 risk score, did_you_mean, and check breakdown"
+          },
+          "422": {
+            "description": "Missing or invalid request body"
+          }
+        }
+      }
+    },
+    "/v1/validate/batch": {
+      "post": {
+        "tags": [
+          "Deliverability & DMARC"
+        ],
+        "operationId": "validateEmailBatch",
+        "summary": "Validate up to 100 email addresses in a single request with per-domain MX deduplication",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "emails"
+                ],
+                "properties": {
+                  "emails": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "maxItems": 100
+                  },
+                  "check_mx": {
+                    "type": "boolean",
+                    "default": true
+                  },
+                  "check_suppression": {
+                    "type": "boolean",
+                    "default": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Summary counts and per-address validation results"
+          },
+          "422": {
+            "description": "Empty array or exceeds 100-address batch limit"
+          }
+        }
+      }
+    },
+    "/v1/tests/placement": {
+      "get": {
+        "tags": [
+          "Deliverability & DMARC"
+        ],
+        "operationId": "listPlacementTests",
+        "summary": "List recent pre-send content/spam and seed-list placement tests plus live ISP seed pool availability",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Placement test history and seed pool metadata"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Deliverability & DMARC"
+        ],
+        "operationId": "runPlacementTest",
+        "summary": "Run a pre-send content/spam placement audit (0-100 readiness, 0-10 spam risk, Gmail 102 KB clipping, link hygiene) and optional live ISP seed-list test",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "from": {
+                    "type": "string"
+                  },
+                  "reply_to": {
+                    "type": "string"
+                  },
+                  "subject": {
+                    "type": "string"
+                  },
+                  "html": {
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string"
+                  },
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "content_only",
+                      "seed_live"
+                    ],
+                    "default": "content_only"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Placement test report and seed dispatch status"
+          },
+          "422": {
+            "description": "Invalid mode or empty content payload"
+          }
+        }
+      }
+    },
+    "/v1/tests/placement/{id}": {
+      "get": {
+        "tags": [
+          "Deliverability & DMARC"
+        ],
+        "operationId": "getPlacementTest",
+        "summary": "Fetch detailed content/spam scoring checks and live ISP seed Inbox vs. Spam results for a placement test",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "poll",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": true
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Full placement test report and per-provider seed verdicts"
+          },
+          "404": {
+            "description": "Placement test not found"
+          }
+        }
+      }
+    },
+    "/v1/layouts": {
+      "get": {
+        "tags": [
+          "Templates"
+        ],
+        "operationId": "listLayouts",
+        "summary": "List reusable Master Layouts (branded HTML shells with {{{@content}}}) and built-in starters",
+        "responses": {
+          "200": {
+            "description": "Workspace layouts and built-in starter templates"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Templates"
+        ],
+        "operationId": "saveLayout",
+        "summary": "Create or update a reusable Master Layout",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "slug",
+                  "name",
+                  "html"
+                ],
+                "properties": {
+                  "slug": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "html": {
+                    "type": "string",
+                    "description": "Must include the {{{@content}}} placeholder token."
+                  },
+                  "text": {
+                    "type": "string"
+                  },
+                  "is_default": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Layout saved"
+          },
+          "422": {
+            "description": "Invalid slug or missing {{{@content}}} placeholder"
+          }
+        }
+      }
+    },
+    "/v1/layouts/{slug}": {
+      "get": {
+        "tags": [
+          "Templates"
+        ],
+        "operationId": "getLayout",
+        "summary": "Fetch a single Master Layout by slug",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Master Layout record"
+          },
+          "404": {
+            "description": "Layout not found"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Templates"
+        ],
+        "operationId": "deleteLayout",
+        "summary": "Delete a reusable Master Layout by slug",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Layout deleted"
+          },
+          "404": {
+            "description": "Layout not found"
+          }
+        }
+      }
+    },
+    "/v1/templates/compile": {
+      "post": {
+        "tags": [
+          "Templates"
+        ],
+        "operationId": "compileTemplate",
+        "summary": "Compile Visual Block Builder JSON or MJML markup into responsive email HTML + plain text, optionally composed into a Master Layout",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "blocks": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    },
+                    "description": "Visual Block Builder block list (header, heading, text, button, divider, image, callout, footer)."
+                  },
+                  "mjml": {
+                    "type": "string",
+                    "description": "MJML markup string to compile to responsive table-based email HTML."
+                  },
+                  "html": {
+                    "type": "string",
+                    "description": "Raw inner HTML fragment to compose into layout_slug."
+                  },
+                  "layout_slug": {
+                    "type": "string",
+                    "description": "Optional Master Layout slug to wrap the compiled output."
+                  },
+                  "brand": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Compiled HTML, plain text, byte size, and layout metadata"
+          },
+          "422": {
+            "description": "Missing blocks/mjml/html or unknown layout_slug"
+          }
+        }
+      }
+    },
+    "/v1/topics": {
+      "get": {
+        "tags": [
+          "Templates"
+        ],
+        "operationId": "listTopics",
+        "summary": "List Preference Center subscription topics and starter topic templates",
+        "responses": {
+          "200": {
+            "description": "Subscription topics and starter definitions"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Templates"
+        ],
+        "operationId": "saveTopic",
+        "summary": "Create or update a Preference Center subscription topic",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "slug",
+                  "name"
+                ],
+                "properties": {
+                  "slug": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "default_subscribed": {
+                    "type": "boolean",
+                    "default": true
+                  },
+                  "is_active": {
+                    "type": "boolean",
+                    "default": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Topic saved"
+          },
+          "422": {
+            "description": "Invalid slug or name"
+          }
+        }
+      }
+    },
+    "/v1/topics/{slug}": {
+      "delete": {
+        "tags": [
+          "Templates"
+        ],
+        "operationId": "deleteTopic",
+        "summary": "Delete a Preference Center subscription topic by slug",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Topic deleted"
+          },
+          "404": {
+            "description": "Topic not found"
+          }
+        }
+      }
+    },
+    "/v1/preferences/{email}": {
+      "get": {
+        "tags": [
+          "Templates"
+        ],
+        "operationId": "getRecipientPreferences",
+        "summary": "Inspect a recipient's topic-level subscription state and mint a signed 90-day HMAC preference token",
+        "parameters": [
+          {
+            "name": "email",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "email"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Per-topic subscription state and signed preference_token"
+          },
+          "422": {
+            "description": "Invalid email address"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Templates"
+        ],
+        "operationId": "updateRecipientPreferences",
+        "summary": "Update a recipient's topic-level subscription preferences (PATCH also supported)",
+        "parameters": [
+          {
+            "name": "email",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "email"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "topics"
+                ],
+                "properties": {
+                  "topics": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "boolean"
+                    },
+                    "example": {
+                      "product_updates": true,
+                      "promotions": false
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated per-topic subscription state"
+          },
+          "422": {
+            "description": "Invalid email or topics map"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Templates"
+        ],
+        "operationId": "patchRecipientPreferences",
+        "summary": "Partially update a recipient's topic-level subscription preferences",
+        "parameters": [
+          {
+            "name": "email",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "email"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "topics"
+                ],
+                "properties": {
+                  "topics": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "boolean"
+                    },
+                    "example": {
+                      "weekly_digest": false
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated per-topic subscription state"
+          },
+          "422": {
+            "description": "Invalid email or topics map"
+          }
+        }
+      }
+    },
+    "/v1/settings/tracking": {
+      "get": {
+        "tags": [
+          "Deliverability"
+        ],
+        "operationId": "getTrackingSettings",
+        "summary": "Get open/click tracking defaults and custom tracking domain status",
+        "responses": {
+          "200": {
+            "description": "Workspace tracking configuration",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "track_opens": {
+                      "type": "boolean"
+                    },
+                    "track_clicks": {
+                      "type": "boolean"
+                    },
+                    "tracking_domain": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "example": "track.yourdomain.com"
+                    },
+                    "custom_tracking_allowed": {
+                      "type": "boolean"
+                    },
+                    "cname_target": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "example": "track.impulsemail.io"
+                    },
+                    "hostname_status": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "example": "active"
+                    },
+                    "ssl_status": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "example": "active"
+                    },
+                    "dns_record": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "description": "Copy-ready CNAME record required when a custom tracking_domain is configured.",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "example": "CNAME"
+                        },
+                        "host": {
+                          "type": "string",
+                          "example": "track.yourdomain.com"
+                        },
+                        "target": {
+                          "type": "string",
+                          "example": "track.impulsemail.io"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Deliverability"
+        ],
+        "operationId": "updateTrackingSettings",
+        "summary": "Update workspace tracking defaults and optional custom tracking domain (Growth, Pro, Scale, Dedicated)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "track_opens": {
+                    "type": "boolean"
+                  },
+                  "track_clicks": {
+                    "type": "boolean"
+                  },
+                  "tracking_domain": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "example": "track.yourdomain.com",
+                    "description": "Optional subdomain of a verified sending domain (separate from imbounces.). Pass null or empty string to revert to default host."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Tracking settings updated and automated DV TLS provisioning triggered if custom domain set"
+          },
+          "403": {
+            "description": "Custom tracking domain requires Mail Growth, Pro, Scale, or Dedicated plan"
+          },
+          "422": {
+            "description": "Invalid hostname or domain apex not verified on this workspace"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Deliverability"
+        ],
+        "operationId": "patchTrackingSettings",
+        "summary": "Partially update workspace tracking defaults or custom tracking domain",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "track_opens": {
+                    "type": "boolean"
+                  },
+                  "track_clicks": {
+                    "type": "boolean"
+                  },
+                  "tracking_domain": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "example": "track.yourdomain.com"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Tracking settings updated"
+          },
+          "403": {
+            "description": "Plan upgrade required for custom tracking domain"
+          },
+          "422": {
+            "description": "Validation error"
+          }
+        }
+      }
+    },
+    "/healthz": {
+      "get": {
+        "tags": [
+          "Deliverability"
+        ],
+        "operationId": "healthz",
+        "summary": "Public gateway liveness check",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Gateway healthy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "example": "ok"
+                    },
+                    "service": {
+                      "type": "string",
+                      "example": "impulsemail-gateway"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "BearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Scoped ImpulseMail API key (imk_...) from app.impulsemail.io -> SMTP & API Keys."
+      },
+      "ApiKeyAuth": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-API-Key",
+        "description": "Alternative API key header (imk_...) accepted anywhere Authorization: Bearer is accepted."
+      }
+    },
+    "schemas": {
+      "SendEmailRequest": {
+        "type": "object",
+        "required": [
+          "from",
+          "to"
+        ],
+        "properties": {
+          "from": {
+            "type": "string",
+            "example": "Acme <hello@yourdomain.com>"
+          },
+          "to": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "cc": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "bcc": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "reply_to": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ],
+            "example": "support@yourdomain.com"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "html": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "template_slug": {
+            "type": "string"
+          },
+          "template_id": {
+            "type": "string",
+            "description": "Alternative alias for template_slug."
+          },
+          "template_vars": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "stream": {
+            "type": "string",
+            "enum": [
+              "transactional",
+              "broadcast"
+            ],
+            "default": "transactional"
+          },
+          "message_stream": {
+            "type": "string",
+            "enum": [
+              "transactional",
+              "broadcast"
+            ],
+            "description": "Alternative alias for stream."
+          },
+          "auto_submitted": {
+            "type": "boolean",
+            "default": false,
+            "description": "Opt-in RFC 3834 Auto-Submitted: auto-generated header (not added by default)."
+          },
+          "list_unsubscribe": {
+            "oneOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "off",
+                  "mailto",
+                  "oneclick"
+                ]
+              }
+            ]
+          },
+          "track_opens": {
+            "type": "boolean"
+          },
+          "track_clicks": {
+            "type": "boolean"
+          },
+          "send_at": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "description": "+60s to +72h from now"
+          },
+          "tags": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "array",
+                "maxItems": 10,
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "name",
+                    "value"
+                  ],
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "headers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "attachments": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "object",
+              "required": [
+                "filename",
+                "content"
+              ],
+              "properties": {
+                "filename": {
+                  "type": "string",
+                  "maxLength": 255
+                },
+                "content": {
+                  "type": "string",
+                  "description": "Base64-encoded file bytes (7 MiB decoded total limit)"
+                },
+                "content_type": {
+                  "type": "string",
+                  "default": "application/octet-stream"
+                },
+                "disposition": {
+                  "type": "string",
+                  "enum": [
+                    "attachment",
+                    "inline"
+                  ],
+                  "default": "attachment"
+                },
+                "content_id": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "SendAcceptedResponse": {
+        "type": "object",
+        "properties": {
+          "message_uid": {
+            "type": "string",
+            "example": "m_01a24e4c6fd21a9qcazcoblv36"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "accepted",
+              "scheduled"
+            ]
+          },
+          "send_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "accepted": {
+            "type": "integer"
+          },
+          "suppressed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "simulated": {
+            "type": "boolean",
+            "description": "Present and true when all recipients are @sink.test addresses."
+          },
+          "sink_outcomes": {
+            "type": "object",
+            "description": "Present when @sink.test recipients are included; maps each simulated recipient to its outcome.",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "SimulatedSendResponse": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "message_uid": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "example": "accepted"
+          },
+          "accepted": {
+            "type": "integer"
+          },
+          "suppressed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "simulated": {
+            "type": "boolean",
+            "example": true
+          },
+          "sink_outcomes": {
+            "type": "object",
+            "description": "Map of simulated @sink.test recipient email to simulated outcome string (delivered, bounced, complained, suppressed).",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "example": {
+              "bounced+ci-42@sink.test": "bounced"
+            }
+          }
+        }
+      },
+      "TemplatePayload": {
+        "type": "object",
+        "required": [
+          "slug"
+        ],
+        "anyOf": [
+          {
+            "required": [
+              "html"
+            ]
+          },
+          {
+            "required": [
+              "text"
+            ]
+          }
+        ],
+        "properties": {
+          "slug": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string",
+            "description": "Optional default subject line (can be supplied or overridden at send time)."
+          },
+          "html": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}
